@@ -79,7 +79,7 @@ export function AuthForm() {
 
 export default function Auth() {
   const session = useSession();
-  if (session) return <Navigate to="/admin" replace />;
+  if (session) return <Navigate to="/" replace />;
   return <main className="min-h-screen grid place-items-center px-4 py-10 bg-muted">
     <Card className="w-full max-w-sm"><AuthForm />
       <Link to="/" className="block px-6 pb-5 text-sm underline">На сайт</Link>
