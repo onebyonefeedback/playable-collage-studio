@@ -10,6 +10,7 @@ interface LanguageContextType {
 
 const translations = {
     ru: {
+        playable_load_error: 'Не удалось открыть плеебл. Попробуйте ещё раз.',
         nav_home: 'Главная',
         nav_benefits: 'Почему мы?',
         nav_works: 'Портфолио',
@@ -49,6 +50,7 @@ const translations = {
         workflow_step_7: 'Финальная доставка',
     },
     en: {
+        playable_load_error: 'Could not open the playable. Please try again.',
         nav_home: 'Home',
         nav_benefits: 'Why us?',
         nav_works: 'Our Works',

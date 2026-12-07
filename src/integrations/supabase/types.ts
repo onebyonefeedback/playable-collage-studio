@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      modules: {
+        Row: { id: string; title: string; storage_path: string; created_at: string }
+        Insert: { id?: string; title: string; storage_path: string; created_at?: string }
+        Update: { id?: string; title?: string; storage_path?: string; created_at?: string }
+        Relationships: []
+      }
       portfolio_items: {
         Row: {
           created_at: string
