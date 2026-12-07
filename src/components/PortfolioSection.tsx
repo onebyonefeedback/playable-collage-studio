@@ -1,9 +1,9 @@
 import {useLanguage} from "@/contexts/LanguageContext";
-import {useState, useEffect, useRef} from "react";
+import {useState, useEffect} from "react";
 import { PlayableDialog, type Preview } from '@/components/PlayableDialog';
 import { supabase } from '@/integrations/supabase/client';
 import { openPlayable } from '@/lib/catalog';
-import {Play} from "lucide-react";
+import { PlayableMedia } from '@/components/PlayableMedia';
 
 interface PortfolioEntry {
     id: string;
@@ -16,37 +16,19 @@ interface PortfolioEntry {
 export const PortfolioSection = () => {
     const {t} = useLanguage();
 
-    const [portfolio, setPortfolio] = useState<PortfolioEntry[]>([]);
     const [preview, setPreview] = useState<Preview | null>(null);
     const [opening, setOpening] = useState(false);
     const [previewError, setPreviewError] = useState(false);
     const [published, setPublished] = useState<PortfolioEntry[]>([]);
     const [loading, setLoading] = useState(true);
 
-    const videoRefs = useRef<{ [key: string]: HTMLVideoElement | null }>({});
-
-    // Load local JSON
-    useEffect(() => {
-        fetch(import.meta.env.BASE_URL + "portfolio.json")
-            .then((res) => {
-                if (!res.ok) throw new Error("Unable to load portfolio");
-                return res.json();
-            })
-            .then((data) => {
-                setPortfolio(data);
-                setLoading(false);
-            })
-            .catch((err) => {
-                console.error("Failed to load portfolio.json:", err);
-                setLoading(false);
-            });
-    }, []);
-
     useEffect(() => {
         let active = true;
         void supabase.from('portfolio_items').select('id,title,thumbnail_url,video_url,playable_url')
-            .order('display_order').order('created_at').then(({ data, error }) => {
-                if (!active || error) return;
+            .eq('published', true).order('display_order').order('created_at').then(({ data, error }) => {
+                if (!active) return;
+                setLoading(false);
+                if (error) return;
                 setPublished(data.map((item) => ({
                     id: item.id,
                     title: item.title,
@@ -71,24 +53,7 @@ export const PortfolioSection = () => {
         }
     }
 
-    const entries = [...portfolio, ...published];
-
-    const handleMouseEnter = (id: string) => {
-        const video = videoRefs.current[id];
-        if (video) {
-            video.currentTime = 0;
-            video.play().catch(() => {
-            });
-        }
-    };
-
-    const handleMouseLeave = (id: string) => {
-        const video = videoRefs.current[id];
-        if (video) {
-            video.pause();
-            video.currentTime = 0;
-        }
-    };
+    const entries = published;
 
     if (loading) {
         return (
@@ -147,39 +112,11 @@ export const PortfolioSection = () => {
                                     event.preventDefault();
                                     void showPreview(item);
                                 }}
-                                onMouseEnter={() => handleMouseEnter(item.id)}
-                                onMouseLeave={() => handleMouseLeave(item.id)}
                             >
                                 <div
                                     className="relative overflow-hidden collage-shadow bg-background hover:scale-105 transition-all duration-500 tape-effect">
 
-                                    <div className="relative aspect-[9/16] overflow-hidden">
-
-                                        {/* VIDEO */}
-                                        {item.previewVideo ? (
-                                            <video
-                                                ref={(el) => { videoRefs.current[item.id] = el; }}
-                                                src={item.previewVideo}
-                                                poster={item.previewImage}
-                                                className="w-full h-full object-cover transition-opacity"
-                                                loop
-                                                muted
-                                                playsInline
-                                            />
-                                        ) : (
-                                            <>
-                                                <img
-                                                    src={item.previewImage}
-                                                    alt={item.title}
-                                                    className="w-full h-full object-cover"
-                                                />
-                                                <div
-                                                    className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                                    <Play className="w-16 h-16 text-accent"/>
-                                                </div>
-                                            </>
-                                        )}
-                                    </div>
+                                    <PlayableMedia title={item.title} image={item.previewImage} video={item.previewVideo} />
 
                                     <div className="p-4 bg-background">
                                         <h3 className="font-bold text-lg">{item.title}</h3>

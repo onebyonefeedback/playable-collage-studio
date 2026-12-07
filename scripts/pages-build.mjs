@@ -4,7 +4,6 @@ const root = new URL('../', import.meta.url);
 const build = new URL('.site-build/', root);
 const staticFiles = [
   'CNAME', 'robots.txt', 'favicon.ico', 'favicon.png', 'placeholder.svg', 'banner.jpg',
-  'portfolio.json', 'playables', 'portfolio', 'dist/playables/playable 2/playable.html',
 ];
 
 for (const file of staticFiles) {

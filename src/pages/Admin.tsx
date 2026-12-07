@@ -1,18 +1,19 @@
 import { UsersPanel } from '@/components/UsersPanel';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { Play, Plus, Trash2 } from 'lucide-react';
+import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { PlayableMedia } from '@/components/PlayableMedia';
 import { PlayableDialog, type Preview } from '@/components/PlayableDialog';
 import { useSession } from '@/hooks/use-session';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tables } from '@/integrations/supabase/types';
-import { bundledModules } from '@/lib/bundled-modules';
-import { messageFrom, openModule, openPlayable, publishPlayable, uploadModule } from '@/lib/catalog';
+import { messageFrom, openPlayable, savePlayable } from '@/lib/catalog';
 
 const acceptedImages = 'image/jpeg,image/png,image/gif,image/webp';
 const acceptedVideos = 'video/mp4,video/webm';
@@ -40,8 +41,8 @@ function AdminWorkspace({ userId, email }: { userId: string; email?: string }) {
   }, [userId]);
 
   return (
-    <main className="min-h-screen bg-muted px-4 py-8">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <main className="min-h-screen bg-muted/40 px-4 py-8">
+      <div className="mx-auto max-w-6xl space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-5">
           <div className="min-w-0">
             <h1 className="text-3xl font-bold">Админка студии</h1>
@@ -64,11 +65,9 @@ function AdminWorkspace({ userId, email }: { userId: string; email?: string }) {
         {admin === true && <Tabs defaultValue="playables">
           <TabsList aria-label="Разделы админки">
             <TabsTrigger value="playables">Плееблы</TabsTrigger>
-            <TabsTrigger value="modules">Модули</TabsTrigger>
             <TabsTrigger value="users">Пользователи</TabsTrigger>
           </TabsList>
-          <TabsContent value="playables"><Catalog kind="playables" /></TabsContent>
-          <TabsContent value="modules"><Catalog kind="modules" /></TabsContent>
+          <TabsContent value="playables"><Catalog /></TabsContent>
           <TabsContent value="users"><UsersPanel currentUser={userId} /></TabsContent>
         </Tabs>}
       </div>
@@ -76,30 +75,34 @@ function AdminWorkspace({ userId, email }: { userId: string; email?: string }) {
   );
 }
 
-function Catalog({ kind }: { kind: 'playables' | 'modules' }) {
-  const modules = kind === 'modules';
-  const [items, setItems] = useState<Array<Tables<'portfolio_items'> | Tables<'modules'>>>([]);
+type Playable = Tables<'portfolio_items'>;
+
+function Catalog() {
+  const [items, setItems] = useState<Playable[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
   const [notice, setNotice] = useState('');
   const [revision, setRevision] = useState(0);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [editing, setEditing] = useState<Playable | null | undefined>();
+  const [draggedId, setDraggedId] = useState<string>();
+  const [dropTarget, setDropTarget] = useState<string>();
+  const [publishedOnly, setPublishedOnly] = useState(false);
 
   useEffect(() => {
     let active = true;
-    async function load() {
-      const result = modules
-        ? await supabase.from('modules').select('*').order('created_at', { ascending: false })
-        : await supabase.from('portfolio_items').select('*').order('display_order').order('created_at');
-      if (!active) return;
-      if (result.error) setError(messageFrom(result.error));
-      else setItems(result.data);
-      setLoading(false);
-    }
-    void load();
+    setLoading(true);
+    void supabase.from('portfolio_items').select('*').order('display_order').order('created_at').order('id')
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) setError(messageFrom(error));
+        else setItems(data);
+        setLoading(false);
+      });
     return () => { active = false; };
-  }, [modules, revision]);
+  }, [revision]);
 
   async function run(action: () => Promise<void>, success = '') {
     setBusy(true);
@@ -120,105 +123,167 @@ function Catalog({ kind }: { kind: 'playables' | 'modules' }) {
     setRevision((value) => value + 1);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const fields = new FormData(form);
+    const fields = new FormData(event.currentTarget);
     const title = String(fields.get('title')).trim();
-    const html = fields.get('html');
-    const thumbnail = fields.get('thumbnail');
-    const video = fields.get('video');
+    const file = (name: string) => {
+      const field = fields.get(name);
+      return field instanceof File && field.name ? field : null;
+    };
+    const html = file('html');
+    const thumbnail = file('thumbnail');
+    const video = file('video');
 
-    void run(async () => {
+    setFormError('');
+    setBusy(true);
+    try {
       if (!title) throw new Error('Введите название.');
-      if (!(html instanceof File) || !isHtml(html)) throw new Error('Выберите HTML-файл.');
-      if (modules) {
-        await uploadModule(title, html);
-      } else {
-        if (!(thumbnail instanceof File) || !acceptedImages.split(',').includes(thumbnail.type)) {
-          throw new Error('Выберите стоп-кадр в формате PNG, JPEG, GIF или WebP.');
-        }
-        if (!(video instanceof File) || !acceptedVideos.split(',').includes(video.type)) {
-          throw new Error('Выберите видео в формате MP4 или WebM.');
-        }
-        await publishPlayable(title, thumbnail, video, html);
-      }
-      form.reset();
+      if ((!editing && !html) || (html && !isHtml(html))) throw new Error('Выберите HTML-файл.');
+      if (thumbnail && !acceptedImages.split(',').includes(thumbnail.type)) throw new Error('Проверьте формат изображения.');
+      if (video && !acceptedVideos.split(',').includes(video.type)) throw new Error('Выберите MP4 или WebM.');
+      await savePlayable({ title, thumbnail, video, html }, editing ?? undefined);
+      setEditing(undefined);
+      setNotice(editing ? 'Изменения сохранены.' : 'Плеебл добавлен в черновики.');
+      setError('');
       refresh();
-    }, modules ? 'Модуль загружен.' : 'Плеебл опубликован.');
+    } catch (error) {
+      setFormError(messageFrom(error));
+      refresh();
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return (
-    <div className="space-y-5 pt-2">
-      <Card>
-        <CardHeader><CardTitle>{modules ? 'Загрузка модуля' : 'Загрузка плеебла'}</CardTitle></CardHeader>
-        <CardContent>
-          <form onSubmit={submit}>
-            <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-1">
-                <Label htmlFor="item-title">Название</Label>
-                <Input id="item-title" name="title" maxLength={120} required />
-              </div>
-              <FileField name="html" accept=".html,.htm,text/html">HTML-файл</FileField>
-              {!modules && <>
-                <FileField name="thumbnail" accept={acceptedImages}>Стоп-кадр</FileField>
-                <FileField name="video" accept={acceptedVideos}>Видео превью</FileField>
-              </>}
-              <Button className="justify-self-start" type="submit"><Plus className="mr-2 h-4 w-4" />
-                {busy ? 'Выполняется…' : modules ? 'Загрузить модуль' : 'Опубликовать плеебл'}
-              </Button>
-            </fieldset>
-          </form>
-          {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
-          {notice && <p className="mt-3 text-sm" role="status">{notice}</p>}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>{modules ? 'Хаб модулей' : 'Загруженные плееблы'}</CardTitle></CardHeader>
-        <CardContent>
-          <ul className="divide-y">
-            {modules && bundledModules.map((module) => (
-              <Entry key={module.url} title={module.title} disabled={busy} play={() => setPreview(module)} />
-            ))}
-            {items.map((item) => {
-              if ('storage_path' in item) return <Entry key={item.id} title={item.title} disabled={busy}
-                play={() => void run(async () => setPreview(await openModule(item)))} />;
-              return <Entry key={item.id} title={item.title} disabled={busy}
-                play={item.playable_url ? () => void run(async () => setPreview(await openPlayable(item.title, item.playable_url!))) : undefined}
-                remove={() => {
-                  if (!window.confirm(`Удалить плеебл «${item.title}» из портфолио?`)) return;
-                  void run(async () => {
-                    const { error } = await supabase.from('portfolio_items').delete().eq('id', item.id).select('id').single();
-                    if (error) throw error;
-                    refresh();
-                  }, 'Плеебл удалён.');
-                }} />;
-            })}
-          </ul>
-          {loading && <p role="status" className="py-2 text-sm text-muted-foreground">Загружаем список…</p>}
-          {!loading && !error && !modules && items.length === 0 && <p className="text-sm text-muted-foreground">Пока нет загруженных плееблов.</p>}
-        </CardContent>
-      </Card>
-      <PlayableDialog preview={preview} onClose={() => setPreview(null)} />
+  const visible = publishedOnly ? items.filter((item) => item.published) : items;
+  const disabled = busy || loading;
+
+  function reorder(sourceId: string, targetId: string) {
+    setDraggedId(undefined);
+    setDropTarget(undefined);
+    if (disabled || sourceId === targetId) return;
+    const expected_ids = visible.map(item => item.id);
+    const from = expected_ids.indexOf(sourceId);
+    const to = expected_ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    const ordered_ids = [...expected_ids];
+    ordered_ids.splice(from, 1);
+    ordered_ids.splice(to, 0, sourceId);
+    void run(async () => {
+      const { error } = await supabase.rpc('reorder_playables', { expected_ids, ordered_ids });
+      refresh();
+      if (error) throw error;
+    }, 'Порядок обновлён.');
+  }
+  return <section className="space-y-5 pt-4">
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight">Каталог плееблов</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{items.length} в каталоге · {items.filter(item => item.published).length} в портфолио</p>
+      </div>
+      <Button onClick={() => { setFormError(''); setEditing(null); }} disabled={disabled}>
+        <Plus className="mr-2 h-4 w-4" /> Добавить плеебл
+      </Button>
     </div>
-  );
+    <div className="flex flex-wrap gap-2" aria-label="Видимость плееблов">
+      <Button size="sm" variant={!publishedOnly ? 'default' : 'outline'} aria-pressed={!publishedOnly} onClick={() => setPublishedOnly(false)}>Все</Button>
+      <Button size="sm" variant={publishedOnly ? 'default' : 'outline'} aria-pressed={publishedOnly} onClick={() => setPublishedOnly(true)}>В портфолио</Button>
+    </div>
+    {error && <p role="alert" className="text-sm text-destructive">{error} <button type="button" className="underline" onClick={() => { setError(''); refresh(); }}>Обновить</button></p>}
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {loading && <p role="status" className="text-sm text-muted-foreground">Загружаем каталог…</p>}
+    {!loading && !error && !visible.length && <p className="text-sm text-muted-foreground">{publishedOnly ? 'В портфолио пока нет работ.' : 'Добавьте первый плеебл.'}</p>}
+    <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+      {visible.map((item, index) => {
+        const html = item.playable_url;
+        return <li key={item.id} data-playable-card={item.id}
+          className={`relative overflow-hidden rounded-lg border bg-background shadow-sm ${dropTarget === item.id && draggedId !== item.id ? 'border-foreground ring-2 ring-foreground' : 'border-border'} ${draggedId === item.id ? 'opacity-50' : ''}`}
+        >
+          <button type="button" className="group relative block w-full disabled:cursor-default" aria-label={`Запустить ${item.title}`}
+            disabled={disabled || !html} onClick={() => { if (html) void run(async () => setPreview(await openPlayable(item.title, html))); }}>
+            <PlayableMedia title={item.title} image={item.thumbnail_url} video={item.video_url} />
+          </button>
+          <div className="space-y-3 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="min-w-0 break-words font-bold">{item.title}</h3>
+              <span className={`shrink-0 rounded px-2 py-1 text-xs ${item.published ? 'bg-accent/20' : 'bg-muted text-muted-foreground'}`}>
+                {item.published ? 'Опубликован' : 'Черновик'}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button size="sm" variant="outline" aria-label={`Редактировать ${item.title}`} disabled={disabled} onClick={() => { setFormError(''); setEditing(item); }}>
+                <Pencil className="mr-1 h-4 w-4" /> Изменить
+              </Button>
+              <Button size="icon" variant="outline"
+                aria-label={`Переместить ${item.title}`} title="Перетащите карточку. С клавиатуры — Alt и стрелки."
+                disabled={disabled || visible.length < 2} className="absolute left-3 top-3 z-10 touch-none cursor-grab active:cursor-grabbing"
+                onPointerDown={event => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setDraggedId(item.id);
+                }}
+                onPointerMove={event => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-playable-card]');
+                  setDropTarget(target?.dataset.playableCard);
+                }}
+                onPointerUp={event => {
+                  if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('[data-playable-card]');
+                  reorder(item.id, target?.dataset.playableCard ?? item.id);
+                }}
+                onPointerCancel={() => { setDraggedId(undefined); setDropTarget(undefined); }}
+                onKeyDown={event => {
+                  if (!event.altKey || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+                  event.preventDefault();
+                  const step = ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 1;
+                  const neighbor = visible[index + step];
+                  if (neighbor) reorder(item.id, neighbor.id);
+                }}><GripVertical className="h-4 w-4" /></Button>
+              <Button size="icon" variant="ghost" aria-label={`Удалить ${item.title}`} disabled={disabled} onClick={() => {
+                if (!window.confirm(`Удалить плеебл «${item.title}» из каталога?`)) return;
+                void run(async () => {
+                  const { error } = await supabase.from('portfolio_items').delete().eq('id', item.id).select('id').single();
+                  if (error) throw error;
+                  refresh();
+                }, 'Плеебл удалён.');
+              }}><Trash2 className="h-4 w-4" /></Button>
+            </div>
+            <Button className="w-full" variant={item.published ? 'outline' : 'default'} size="sm" disabled={disabled} onClick={() => void run(async () => {
+              const { error } = await supabase.from('portfolio_items').update({ published: !item.published }).eq('id', item.id).select('id').single();
+              if (error) throw error;
+              refresh();
+            }, item.published ? 'Плеебл скрыт.' : 'Плеебл опубликован.')}>{item.published ? 'Скрыть из портфолио' : 'В портфолио'}</Button>
+          </div>
+        </li>;
+      })}
+    </ul>
+    <Dialog open={editing !== undefined} onOpenChange={open => { if (!open && !busy) setEditing(undefined); }}>
+      <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-lg">
+        <DialogTitle>{editing ? 'Редактировать плеебл' : 'Добавить плеебл'}</DialogTitle>
+        <DialogDescription>{editing ? 'Выберите файлы, которые хотите заменить.' : 'Для черновика достаточно названия и HTML.'}</DialogDescription>
+        <form key={editing?.id ?? 'new'} onSubmit={submit}>
+          <fieldset disabled={busy} className="space-y-4">
+            <div className="space-y-1">
+              <Label htmlFor="item-title">Название</Label>
+              <Input id="item-title" name="title" defaultValue={editing?.title} maxLength={120} required />
+            </div>
+            <FileField name="html" accept=".html,.htm,text/html" required={!editing}>HTML-файл</FileField>
+            <FileField name="thumbnail" accept={acceptedImages}>Стоп-кадр</FileField>
+            <FileField name="video" accept={acceptedVideos}>Видео превью</FileField>
+            {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
+            <Button type="submit">{busy ? 'Сохраняем…' : editing ? 'Сохранить изменения' : 'Сохранить черновик'}</Button>
+          </fieldset>
+        </form>
+      </DialogContent>
+    </Dialog>
+    <PlayableDialog preview={preview} onClose={() => setPreview(null)} />
+  </section>;
 }
 
-function FileField({ name, accept, children }: { name: string; accept: string; children: ReactNode }) {
+function FileField({ name, accept, required, children }: { name: string; accept: string; required?: boolean; children: ReactNode }) {
   return <div className="space-y-1">
     <Label htmlFor={name}>{children}</Label>
-    <Input id={name} name={name} type="file" accept={accept} required />
+    <Input id={name} name={name} type="file" accept={accept} required={required} />
   </div>;
-}
-
-function Entry({ title, disabled, play, remove }: { title: string; disabled: boolean; play?: () => void; remove?: () => void }) {
-  return <li className="flex flex-wrap items-center justify-between gap-3 py-3">
-    <span className="min-w-0 break-all font-medium">{title}</span>
-    <div className="flex gap-2">
-      {play && <Button variant="outline" size="sm" disabled={disabled} onClick={play} aria-label={`Запустить ${title}`}>
-        <Play className="mr-1 h-4 w-4" /> Запустить
-      </Button>}
-      {remove && <Button variant="outline" size="sm" disabled={disabled} onClick={remove} aria-label={`Удалить ${title}`}><Trash2 className="h-4 w-4" /></Button>}
-    </div>
-  </li>;
 }

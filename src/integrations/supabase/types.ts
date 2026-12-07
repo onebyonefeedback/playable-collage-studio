@@ -22,6 +22,7 @@ export type Database = {
       }
       portfolio_items: {
         Row: {
+          published: boolean
           created_at: string
           display_order: number
           id: string
@@ -34,6 +35,7 @@ export type Database = {
         Insert: {
           created_at?: string
           display_order?: number
+          published?: boolean
           id?: string
           playable_url?: string | null
           thumbnail_url: string
@@ -44,6 +46,7 @@ export type Database = {
         Update: {
           created_at?: string
           display_order?: number
+          published?: boolean
           id?: string
           playable_url?: string | null
           thumbnail_url?: string
@@ -79,6 +82,12 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      reorder_playables: { Args: { expected_ids: string[]; ordered_ids: string[] }; Returns: undefined }
+      swap_playables: { Args: { first_id: string; second_id: string }; Returns: undefined }
+      studio_search_users: {
+        Args: { page_number: number; email_query: string }
+        Returns: { id: string; email: string; admin: boolean; confirmed: boolean }[]
+      }
       studio_users: {
         Args: { page_number: number }
         Returns: { id: string; email: string; admin: boolean; confirmed: boolean }[]
