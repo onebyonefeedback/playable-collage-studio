@@ -79,6 +79,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      studio_users: {
+        Args: { page_number: number }
+        Returns: { id: string; email: string; admin: boolean; confirmed: boolean }[]
+      }
+      studio_set_admin: {
+        Args: { target_id: string; enabled: boolean }
+        Returns: undefined
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

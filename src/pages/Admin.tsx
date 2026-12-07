@@ -1,3 +1,4 @@
+import { UsersPanel } from '@/components/UsersPanel';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { Play, Plus, Trash2 } from 'lucide-react';
@@ -64,9 +65,11 @@ function AdminWorkspace({ userId, email }: { userId: string; email?: string }) {
           <TabsList aria-label="Разделы админки">
             <TabsTrigger value="playables">Плееблы</TabsTrigger>
             <TabsTrigger value="modules">Модули</TabsTrigger>
+            <TabsTrigger value="users">Пользователи</TabsTrigger>
           </TabsList>
           <TabsContent value="playables"><Catalog kind="playables" /></TabsContent>
           <TabsContent value="modules"><Catalog kind="modules" /></TabsContent>
+          <TabsContent value="users"><UsersPanel currentUser={userId} /></TabsContent>
         </Tabs>}
       </div>
     </main>
