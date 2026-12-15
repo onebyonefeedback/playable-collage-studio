@@ -1,4 +1,5 @@
 import { UsersPanel } from '@/components/UsersPanel';
+import { PrivacyPanel } from './Privacy';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -63,12 +64,14 @@ function AdminWorkspace({ userId, email }: { userId: string; email?: string }) {
           <p className="mt-1 text-sm text-muted-foreground">Вы вошли как пользователь. Для доступа к админке владельцу проекта нужно выдать вашему аккаунту роль администратора.</p>
         </CardContent></Card>}
         {admin === true && <Tabs defaultValue="playables">
-          <TabsList aria-label="Разделы админки">
+          <TabsList className="h-auto flex-wrap" aria-label="Разделы админки">
             <TabsTrigger value="playables">Плееблы</TabsTrigger>
             <TabsTrigger value="users">Пользователи</TabsTrigger>
+            <TabsTrigger value="privacy">Политика</TabsTrigger>
           </TabsList>
           <TabsContent value="playables"><Catalog /></TabsContent>
           <TabsContent value="users"><UsersPanel currentUser={userId} /></TabsContent>
+          <TabsContent value="privacy"><PrivacyPanel /></TabsContent>
         </Tabs>}
       </div>
     </main>
