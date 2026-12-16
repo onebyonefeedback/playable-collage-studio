@@ -9,7 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 const storage = supabase.storage.from('playables');
 const path = 'documents/privacy.json';
 const title = 'Политика конфиденциальности';
-type Policy = { text: string; attachment: string | null };
+type Policy = { text: string; attachment: string | null; fileName?: string };
 
 async function readFile(key: string) {
   const { data } = storage.getPublicUrl(key);
@@ -42,7 +42,7 @@ function usePolicy() {
   return { policy, setPolicy, loading: <p role="status">{failed ? 'Не удалось загрузить документ. Обновите страницу.' : 'Загрузка…'}</p> };
 }
 
-function DocumentBody({ text, attachment }: Policy) {
+function DocumentBody({ text, attachment, fileName = 'privacy.txt' }: Policy) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     if (!attachment) return;
@@ -64,7 +64,7 @@ function DocumentBody({ text, attachment }: Policy) {
         return <div key={i} className={bullet ? 'ml-6 list-item list-disc' : ''}>{line ? parts : <br />}</div>;
       })}
       {attachment && url && <footer className="mt-8 border-t pt-4">
-        <a href={url} download="privacy.txt" className="underline">Скачать политику (TXT)</a>
+        <a href={url} download={fileName} className="underline">{fileName}</a>
       </footer>}
     </article>
   );
@@ -111,7 +111,7 @@ export function PrivacyPanel() {
       if (!/\.txt$/i.test(file.name) || file.size > 1048576) throw new Error();
       const attachment = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
       if (!attachment.trim() || attachment.includes('\0')) throw new Error();
-      setPolicy(current => current && ({ ...current, attachment }));
+      setPolicy(current => current && ({ ...current, attachment, fileName: file.name }));
       setStatus('Файл выбран. Для сохранения нажмите «Опубликовать».');
     } catch {
       setStatus('Файл не изменён. Выберите непустой TXT в UTF-8 до 1 МБ.');
@@ -152,7 +152,8 @@ export function PrivacyPanel() {
           onChange={event => { setPolicy({ ...policy, text: event.target.value }); setStatus(''); }} />}
       <Label className="block" htmlFor="policy">Отдельный файл для скачивания (TXT в UTF-8 до 1 МБ, необязательно)</Label>
       <p className="text-sm text-muted-foreground">Изменения текста и вложения сохраняются независимо друг от друга после публикации.</p>
-      {policy.attachment && <Button variant="outline" onClick={() => { setPolicy({ ...policy, attachment: null }); setStatus(''); }}>Убрать privacy.txt со страницы</Button>}
+      {policy.attachment && <p className="break-all">{policy.fileName ?? 'privacy.txt'}</p>}
+      {policy.attachment && <Button variant="outline" onClick={() => { setPolicy({ ...policy, attachment: null, fileName: undefined }); setStatus(''); }}>Убрать файл со страницы</Button>}
       <Input id="policy" type="file" accept=".txt" onChange={event => {
         const file = event.target.files?.[0];
         event.target.value = '';
